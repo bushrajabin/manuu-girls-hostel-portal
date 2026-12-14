@@ -67,8 +67,8 @@ type AdminTab =
   | 'attendance-report'
   | 'students';
 
-const BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Block C', 'Block D'];
-const FLOORS = ['Ground', 'Floor 1', 'Floor 2', 'Floor 3', 'Floor 4'];
+const BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Ismat'];
+const FLOORS = ['Ground', 'Floor 1', 'Floor 2'];
 
 const COMPLAINT_CATEGORIES: ComplaintCategory[] = [
   'Bathroom / Washroom',
