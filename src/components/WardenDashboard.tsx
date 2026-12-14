@@ -25,6 +25,7 @@ import {
   Download,
   Lightbulb,
   LocateFixed,
+  Pencil,
   Plus,
   Search,
   Smartphone,
@@ -113,6 +114,58 @@ function downloadCsv(filename: string, lines: string[]) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+function sanitizeStudentId(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 32);
+}
+
+function generateStudentId(name: string, room: string, salt?: number): string {
+  const initials = name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 4) || 'STU';
+  const roomPart =
+    room
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 6) || '000';
+  const suffix =
+    typeof salt === 'number'
+      ? String(salt).padStart(3, '0').slice(-3)
+      : Math.floor(100 + Math.random() * 900).toString();
+  return `MANUU-${roomPart}-${initials}-${suffix}`.slice(0, 32);
+}
+
+function parseCsvLine(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
 }
 
 export const WardenDashboard: React.FC<Props> = ({
@@ -559,35 +612,85 @@ export const WardenDashboard: React.FC<Props> = ({
   const handleAddStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     setRosterMessage(null);
-    const cleanRoll = newRoll.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-    if (cleanRoll.length < 2 || !newName.trim() || !newRoom.trim()) {
-      setRosterMessage('Roll number, full name, and room number are required.');
+    if (!newName.trim() || !newRoom.trim()) {
+      setRosterMessage('Full name and room number are required.');
       return;
     }
 
+    const sanitized = sanitizeStudentId(newRoll);
+    const cleanRoll =
+      sanitized.length >= 2 ? sanitized : generateStudentId(newName, newRoom);
+
     try {
-      await setDoc(doc(db, 'students', cleanRoll), {
-        rollNumber: cleanRoll,
-        fullName: newName.trim().slice(0, 100),
-        hostelBlock: newBlock,
-        floor: newFloor.trim().slice(0, 24) || 'Floor 1',
-        roomNumber: newRoom.trim().slice(0, 24),
-        phone: newPhone.trim().slice(0, 20),
-        department: newDept.trim().slice(0, 80),
-        status: 'active',
-        linkedUid: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const studentRef = doc(db, 'students', cleanRoll);
+      const existingSnap = await getDoc(studentRef);
+
+      if (existingSnap.exists()) {
+        await updateDoc(studentRef, {
+          fullName: newName.trim().slice(0, 100),
+          hostelBlock: newBlock,
+          floor: newFloor.trim().slice(0, 24) || 'Floor 1',
+          roomNumber: newRoom.trim().slice(0, 24),
+          phone: newPhone.trim().slice(0, 20),
+          department: newDept.trim().slice(0, 80),
+          status: 'active',
+          updatedAt: serverTimestamp(),
+        });
+        setRosterMessage(
+          `Updated ${cleanRoll} (${newName.trim()}) in ${newBlock} · Room ${newRoom}.`
+        );
+      } else {
+        await setDoc(studentRef, {
+          rollNumber: cleanRoll,
+          fullName: newName.trim().slice(0, 100),
+          hostelBlock: newBlock,
+          floor: newFloor.trim().slice(0, 24) || 'Floor 1',
+          roomNumber: newRoom.trim().slice(0, 24),
+          phone: newPhone.trim().slice(0, 20),
+          department: newDept.trim().slice(0, 80),
+          status: 'active',
+          linkedUid: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setRosterMessage(
+          `Added ID ${cleanRoll} (${newName.trim()}) to ${newBlock} · Room ${newRoom}.`
+        );
+      }
+
       setNewRoll('');
       setNewName('');
       setNewRoom('');
       setNewPhone('');
       setNewDept('');
-      setRosterMessage(`Added ${cleanRoll} to ${newBlock} (Room ${newRoom}).`);
       loadRosterPage(true);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `students/${cleanRoll}`);
+      handleFirestoreError(err, OperationType.WRITE, `students/${cleanRoll}`);
+    }
+  };
+
+  const handleEditStudent = (s: StudentDirectoryEntry) => {
+    setNewRoll(s.rollNumber);
+    setNewName(s.fullName);
+    setNewBlock(s.hostelBlock);
+    setNewFloor(s.floor || 'Floor 1');
+    setNewRoom(s.roomNumber);
+    setNewPhone(s.phone || '');
+    setNewDept(s.department || '');
+    setRosterMessage(`Editing ID ${s.rollNumber} — update details above and click Save.`);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleDeleteStudent = async (rollNumber: string) => {
+    setRosterMessage(null);
+    try {
+      await deleteDoc(doc(db, 'students', rollNumber));
+      setRosterMessage(`Removed ID ${rollNumber} from roster.`);
+      loadRosterPage(true);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `students/${rollNumber}`);
     }
   };
 
@@ -596,51 +699,131 @@ export const WardenDashboard: React.FC<Props> = ({
     const lines = csvInput
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter((l) => l && !l.toLowerCase().startsWith('rollnumber'));
+      .filter((l) => {
+        if (!l) return false;
+        const lower = l.toLowerCase();
+        return !(
+          lower.startsWith('rollnumber') ||
+          lower.startsWith('roll_number') ||
+          lower.startsWith('roll no') ||
+          lower.startsWith('id,') ||
+          lower.startsWith('fullname,')
+        );
+      });
 
     if (lines.length === 0) {
       setRosterMessage(
-        'Paste CSV lines: rollNumber,fullName,hostelBlock,floor,roomNumber,phone,department'
+        'Paste CSV lines: rollNumber,fullName,hostelBlock,floor,roomNumber,phone,department (or leave rollNumber blank for auto-ID)'
       );
       return;
     }
 
     setImportingCsv(true);
-    let imported = 0;
-    try {
-      const chunkSize = 400;
-      for (let i = 0; i < lines.length; i += chunkSize) {
-        const batch = writeBatch(db);
-        const chunk = lines.slice(i, i + chunkSize);
-        for (const line of chunk) {
-          const [rawRoll, rawName, rawBlock, rawFloor, rawRoom, rawPhone, rawDept] = line
-            .split(',')
-            .map((p) => (p || '').trim());
-          const cleanRoll = rawRoll.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-          if (cleanRoll.length < 2 || !rawName) continue;
-          const validBlock: HostelBlock = BLOCKS.includes(rawBlock as HostelBlock)
-            ? (rawBlock as HostelBlock)
-            : 'Qurratul Ain';
+    let createdCount = 0;
+    let updatedCount = 0;
 
-          batch.set(doc(db, 'students', cleanRoll), {
-            rollNumber: cleanRoll,
-            fullName: rawName.slice(0, 100),
-            hostelBlock: validBlock,
-            floor: (rawFloor || 'Floor 1').slice(0, 24),
-            roomNumber: (rawRoom || 'TBD').slice(0, 24),
-            phone: (rawPhone || '').slice(0, 20),
-            department: (rawDept || '').slice(0, 80),
-            status: 'active',
-            linkedUid: '',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          imported++;
+    try {
+      interface ParsedRow {
+        cleanRoll: string;
+        fullName: string;
+        hostelBlock: HostelBlock;
+        floor: string;
+        roomNumber: string;
+        phone: string;
+        department: string;
+      }
+
+      const parsedRows: ParsedRow[] = [];
+      lines.forEach((line, idx) => {
+        const cols = parseCsvLine(line);
+        let rawRoll = '';
+        let rawName = '';
+        let rawBlock = '';
+        let rawFloor = '';
+        let rawRoom = '';
+        let rawPhone = '';
+        let rawDept = '';
+
+        // Support both 7-col (with ID) and 6-col (Name first, auto-ID)
+        const secondLooksLikeBlock = BLOCKS.includes((cols[1] || '') as HostelBlock);
+        if (cols.length >= 6 && secondLooksLikeBlock) {
+          [rawName, rawBlock, rawFloor, rawRoom, rawPhone, rawDept] = cols;
+        } else {
+          [rawRoll, rawName, rawBlock, rawFloor, rawRoom, rawPhone, rawDept] = cols;
         }
+
+        if (!rawName && rawRoll) {
+          rawName = rawRoll;
+          rawRoll = '';
+        }
+        if (!rawName) return;
+
+        const sanitized = sanitizeStudentId(rawRoll);
+        const cleanRoll =
+          sanitized.length >= 2
+            ? sanitized
+            : generateStudentId(rawName, rawRoom || 'TBD', idx + 1);
+        const validBlock: HostelBlock = BLOCKS.includes(rawBlock as HostelBlock)
+          ? (rawBlock as HostelBlock)
+          : 'Qurratul Ain';
+
+        parsedRows.push({
+          cleanRoll,
+          fullName: rawName.slice(0, 100),
+          hostelBlock: validBlock,
+          floor: (rawFloor || 'Floor 1').slice(0, 24),
+          roomNumber: (rawRoom || 'TBD').slice(0, 24),
+          phone: (rawPhone || '').slice(0, 20),
+          department: (rawDept || '').slice(0, 80),
+        });
+      });
+
+      const chunkSize = 200;
+      for (let i = 0; i < parsedRows.length; i += chunkSize) {
+        const chunk = parsedRows.slice(i, i + chunkSize);
+        const existingFlags = await Promise.all(
+          chunk.map((row) => getDoc(doc(db, 'students', row.cleanRoll)).then((s) => s.exists()))
+        );
+
+        const batch = writeBatch(db);
+        chunk.forEach((row, idx) => {
+          const ref = doc(db, 'students', row.cleanRoll);
+          if (existingFlags[idx]) {
+            batch.update(ref, {
+              fullName: row.fullName,
+              hostelBlock: row.hostelBlock,
+              floor: row.floor,
+              roomNumber: row.roomNumber,
+              phone: row.phone,
+              department: row.department,
+              status: 'active',
+              updatedAt: serverTimestamp(),
+            });
+            updatedCount++;
+          } else {
+            batch.set(ref, {
+              rollNumber: row.cleanRoll,
+              fullName: row.fullName,
+              hostelBlock: row.hostelBlock,
+              floor: row.floor,
+              roomNumber: row.roomNumber,
+              phone: row.phone,
+              department: row.department,
+              status: 'active',
+              linkedUid: '',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            createdCount++;
+          }
+        });
         await batch.commit();
       }
+
       setCsvInput('');
-      setRosterMessage(`Successfully imported ${imported} student records into Firestore.`);
+      setRosterMessage(
+        `Imported ${createdCount + updatedCount} student records (${createdCount} added, ${updatedCount} updated).`
+      );
       loadRosterPage(true);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'students');
@@ -1251,7 +1434,7 @@ export const WardenDashboard: React.FC<Props> = ({
                   Daily Hostel Attendance ({attTotalToday} logged on {attDate})
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Includes GPS-verified student self check-ins and Warden roll-call marks
+                  Warden roll-call attendance records
                 </p>
               </div>
               <input
@@ -1484,38 +1667,72 @@ export const WardenDashboard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* TAB 7: STUDENTS (3,000+ Directory, Bulk Import, Notices, Geofence, Co-Wardens, App Stores) */}
+      {/* TAB 7: STUDENTS (3,000+ Directory, Responsive ID Upload, Bulk Import, Geofence, Co-Wardens) */}
       {subTab === 'students' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <form
               onSubmit={handleAddStudent}
-              className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-3"
+              className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-3 min-w-0"
             >
-              <h3 className="text-base font-bold text-slate-900">Add Student to Roster</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={newRoll}
-                  onChange={(e) => setNewRoll(e.target.value)}
-                  placeholder="Roll No (e.g. 24MANUU001)"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono uppercase"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Full Name"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-900">Add / Update Student</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNewRoll(generateStudentId(newName || 'STU', newRoom || '000'))
+                  }
+                  className="min-h-[30px] rounded-lg border border-purple-200 bg-purple-50 px-2.5 text-[11px] font-semibold text-purple-800 hover:bg-purple-100 whitespace-nowrap"
+                >
+                  Auto ID
+                </button>
               </div>
-              <div className="grid grid-cols-3 gap-2.5">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Student ID / Roll No
+                  </label>
+                  <input
+                    type="text"
+                    value={newRoll}
+                    onChange={(e) => setNewRoll(e.target.value.toUpperCase())}
+                    placeholder="Auto-generated if blank"
+                    className="w-full min-w-0 min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono uppercase"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Student full name"
+                    className="w-full min-w-0 min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs"
+                  />
+                </div>
+              </div>
+
+              {newRoll.trim().length > 0 && (
+                <p className="text-[11px] text-slate-500 break-all">
+                  Saved ID:{' '}
+                  <span className="font-mono font-semibold text-purple-800">
+                    {sanitizeStudentId(newRoll) || 'Auto'}
+                  </span>
+                  {students.some((s) => s.rollNumber === sanitizeStudentId(newRoll))
+                    ? ' (Existing record — will update)'
+                    : ' (New ID)'}
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <select
                   value={newBlock}
                   onChange={(e) => setNewBlock(e.target.value as HostelBlock)}
-                  className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-2 text-xs"
+                  className="w-full min-w-0 min-h-[40px] rounded-xl border border-slate-300 bg-white px-2.5 text-xs"
                 >
                   {BLOCKS.map((b) => (
                     <option key={b} value={b}>
@@ -1526,7 +1743,7 @@ export const WardenDashboard: React.FC<Props> = ({
                 <select
                   value={newFloor}
                   onChange={(e) => setNewFloor(e.target.value)}
-                  className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-2 text-xs"
+                  className="w-full min-w-0 min-h-[40px] rounded-xl border border-slate-300 bg-white px-2.5 text-xs"
                 >
                   {FLOORS.map((f) => (
                     <option key={f} value={f}>
@@ -1539,24 +1756,24 @@ export const WardenDashboard: React.FC<Props> = ({
                   required
                   value={newRoom}
                   onChange={(e) => setNewRoom(e.target.value)}
-                  placeholder="Room No"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
+                  placeholder="Room No *"
+                  className="w-full min-w-0 min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="tel"
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
                   placeholder="Phone Number"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
+                  className="w-full min-w-0 min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
                 />
                 <input
                   type="text"
                   value={newDept}
                   onChange={(e) => setNewDept(e.target.value)}
                   placeholder="Department"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs"
+                  className="w-full min-w-0 min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs"
                 />
               </div>
               <button
@@ -1568,17 +1785,17 @@ export const WardenDashboard: React.FC<Props> = ({
               </button>
             </form>
 
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-3 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
                   <h3 className="text-base font-bold text-slate-900">
-                    Bulk CSV Import (3,000+ Students)
+                    Bulk CSV Upload (3,000+ Students)
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    rollNumber,fullName,hostelBlock,floor,roomNumber,phone,department
+                  <p className="text-xs text-slate-500 break-words">
+                    rollNumber,fullName,hostelBlock,floor,roomNumber,phone,department (ID auto-fills if omitted)
                   </p>
                 </div>
-                <label className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
+                <label className="min-h-[38px] self-start sm:self-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">
                   <Upload className="w-3.5 h-3.5" />
                   <span>Load .CSV</span>
                   <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} className="hidden" />
@@ -1593,7 +1810,7 @@ export const WardenDashboard: React.FC<Props> = ({
                 className="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono"
               />
 
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs text-slate-500">
                   Total Registered: <strong className="tabular-nums">{totalStudentsCount}</strong>
                 </span>
@@ -1610,35 +1827,47 @@ export const WardenDashboard: React.FC<Props> = ({
           </div>
 
           {rosterMessage && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 break-words">
               {rosterMessage}
             </div>
           )}
 
           {/* Paginated 3,000-Student Directory */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-              <form onSubmit={handleExactRollSearch} className="flex items-center gap-2">
+              <form onSubmit={handleExactRollSearch} className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
                 <input
                   type="text"
                   value={rollSearch}
                   onChange={(e) => setRollSearch(e.target.value)}
-                  placeholder="Exact Roll No search..."
-                  className="min-h-[38px] rounded-xl border border-slate-300 px-3 text-xs font-mono uppercase"
+                  placeholder="Search by Student ID / Roll No..."
+                  className="flex-1 min-w-0 sm:w-56 min-h-[38px] rounded-xl border border-slate-300 px-3 text-xs font-mono uppercase"
                 />
                 <button
                   type="submit"
-                  className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
                 >
                   <Search className="w-3.5 h-3.5" />
                   <span>Find</span>
                 </button>
+                {rollSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRollSearch('');
+                      loadRosterPage(true);
+                    }}
+                    className="min-h-[38px] rounded-xl border border-slate-200 px-3 text-xs text-slate-600 hover:bg-slate-50 shrink-0"
+                  >
+                    Reset
+                  </button>
+                )}
               </form>
 
               <select
                 value={blockFilter}
                 onChange={(e) => setBlockFilter(e.target.value as 'all' | HostelBlock)}
-                className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs"
+                className="w-full sm:w-auto min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs"
               >
                 <option value="all">All Blocks ({totalStudentsCount})</option>
                 {BLOCKS.map((b) => (
@@ -1656,34 +1885,101 @@ export const WardenDashboard: React.FC<Props> = ({
                 No students in directory yet. Add or import CSV records above.
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-3 pr-4 font-semibold">Roll Number</th>
-                      <th className="py-3 pr-4 font-semibold">Name</th>
-                      <th className="py-3 pr-4 font-semibold">Block / Floor / Room</th>
-                      <th className="py-3 pr-4 font-semibold">Phone</th>
-                      <th className="py-3 font-semibold">Department</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {students.map((s) => (
-                      <tr key={s.rollNumber}>
-                        <td className="py-3 pr-4 font-mono font-semibold text-slate-900">
-                          {s.rollNumber}
-                        </td>
-                        <td className="py-3 pr-4 text-slate-900">{s.fullName}</td>
-                        <td className="py-3 pr-4 text-slate-600">
+              <>
+                {/* Mobile Responsive Cards */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {students.map((s) => (
+                    <div key={s.rollNumber} className="py-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <span className="inline-block max-w-full break-all rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-purple-900">
+                            {s.rollNumber}
+                          </span>
+                          <p className="text-sm font-semibold text-slate-900 break-words">
+                            {s.fullName}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleEditStudent(s)}
+                            aria-label={`Edit ${s.rollNumber}`}
+                            className="p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStudent(s.rollNumber)}
+                            aria-label={`Delete ${s.rollNumber}`}
+                            className="p-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                        <span>
                           {s.hostelBlock} · {s.floor} · Room {s.roomNumber}
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-slate-600">{s.phone || '—'}</td>
-                        <td className="py-3 text-slate-500">{s.department || '—'}</td>
+                        </span>
+                        {s.phone && <span className="font-mono">{s.phone}</span>}
+                        {s.department && <span className="text-slate-500">{s.department}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500">
+                        <th className="py-3 pr-4 font-semibold">Student ID / Roll</th>
+                        <th className="py-3 pr-4 font-semibold">Name</th>
+                        <th className="py-3 pr-4 font-semibold">Block / Floor / Room</th>
+                        <th className="py-3 pr-4 font-semibold">Phone</th>
+                        <th className="py-3 pr-4 font-semibold">Department</th>
+                        <th className="py-3 font-semibold text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {students.map((s) => (
+                        <tr key={s.rollNumber}>
+                          <td className="py-3 pr-4 font-mono font-semibold text-slate-900 break-all max-w-[180px]">
+                            <span className="inline-block rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[11px] text-purple-900">
+                              {s.rollNumber}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 text-slate-900 font-medium">{s.fullName}</td>
+                          <td className="py-3 pr-4 text-slate-600">
+                            {s.hostelBlock} · {s.floor} · Room {s.roomNumber}
+                          </td>
+                          <td className="py-3 pr-4 font-mono text-slate-600">{s.phone || '—'}</td>
+                          <td className="py-3 pr-4 text-slate-500">{s.department || '—'}</td>
+                          <td className="py-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleEditStudent(s)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteStudent(s.rollNumber)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
 
             {hasMoreStudents && (

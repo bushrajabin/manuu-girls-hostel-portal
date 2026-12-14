@@ -1,26 +1,22 @@
 import React from 'react';
-import { CalendarCheck, Lightbulb, MessageSquareWarning, Utensils } from 'lucide-react';
+import { Lightbulb, MessageSquareWarning, Utensils } from 'lucide-react';
 import type {
-  AttendanceRecord,
   Complaint,
   FoodFeedback,
   MessStats,
   Suggestion,
   UserProfile,
 } from '../types';
-import { AttendanceSection } from './AttendanceSection';
 import { ComplaintsSection } from './ComplaintsSection';
 import { MessSection } from './MessSection';
 import { SuggestionsSection } from './SuggestionsSection';
 
-export type StudentTabId = 'complaints' | 'attendance' | 'mess' | 'suggestions';
+export type StudentTabId = 'complaints' | 'mess' | 'suggestions';
 
 interface Props {
   profile: UserProfile;
   activeTab: StudentTabId;
   onChangeTab: (tab: StudentTabId) => void;
-  attendanceRecords: AttendanceRecord[];
-  todayAttendance: AttendanceRecord | null;
   complaints: Complaint[];
   suggestions: Suggestion[];
   myFoodFeedback: FoodFeedback[];
@@ -32,8 +28,6 @@ export const StudentPortal: React.FC<Props> = ({
   profile,
   activeTab,
   onChangeTab,
-  attendanceRecords,
-  todayAttendance,
   complaints,
   suggestions,
   myFoodFeedback,
@@ -44,7 +38,6 @@ export const StudentPortal: React.FC<Props> = ({
 
   const tabs: { id: StudentTabId; label: string; icon: typeof MessageSquareWarning }[] = [
     { id: 'complaints', label: 'Complaints', icon: MessageSquareWarning },
-    { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
     { id: 'mess', label: 'Food Feedback', icon: Utensils },
     { id: 'suggestions', label: 'Suggestions', icon: Lightbulb },
   ];
@@ -58,22 +51,12 @@ export const StudentPortal: React.FC<Props> = ({
             {profile.displayName}
           </h1>
           <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-            Roll {profile.rollNumber} · {profile.hostelBlock} · Room {profile.roomNumber}
+            ID {profile.rollNumber} · {profile.hostelBlock} · Room {profile.roomNumber}
             {profile.floor ? ` (${profile.floor})` : ''}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-          <span
-            className={`inline-flex items-center rounded-full px-3 py-1 font-semibold border ${
-              todayAttendance
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-amber-50 text-amber-700 border-amber-200'
-            }`}
-          >
-            Today: {todayAttendance ? todayAttendance.status : 'Pending'}
-          </span>
-
           <span className="inline-flex items-center rounded-full px-3 py-1 font-semibold bg-purple-50 text-purple-800 border border-purple-200">
             Open Complaints: {openComplaints}
           </span>
@@ -108,15 +91,6 @@ export const StudentPortal: React.FC<Props> = ({
           profile={profile}
           complaints={complaints}
           onChanged={onRefresh}
-        />
-      )}
-
-      {activeTab === 'attendance' && (
-        <AttendanceSection
-          profile={profile}
-          records={attendanceRecords}
-          todayRecord={todayAttendance}
-          onRecorded={onRefresh}
         />
       )}
 

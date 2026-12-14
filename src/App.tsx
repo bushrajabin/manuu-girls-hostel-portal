@@ -23,7 +23,6 @@ import {
   where,
 } from 'firebase/firestore';
 import {
-  CalendarCheck,
   Eye,
   EyeOff,
   Home,
@@ -48,7 +47,6 @@ import { StudentPortal, type StudentTabId } from './components/StudentPortal';
 import { ThemeToggle } from './components/ThemeToggle';
 import { WardenDashboard } from './components/WardenDashboard';
 import type {
-  AttendanceRecord,
   Complaint,
   FoodFeedback,
   HostelBlock,
@@ -141,7 +139,6 @@ export default function App() {
   const [regPassword, setRegPassword] = useState('');
 
   // Domain State
-  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [myFoodFeedback, setMyFoodFeedback] = useState<FoodFeedback[]>([]);
@@ -179,17 +176,6 @@ export default function App() {
 
         // Student-specific records
         if (userProfile.role === 'student') {
-          const attQ = query(
-            collection(db, 'attendance'),
-            where('studentUid', '==', userProfile.uid),
-            limit(31)
-          );
-          const attSnap = await getDocs(attQ);
-          const attList = attSnap.docs
-            .map((d) => d.data() as AttendanceRecord)
-            .sort((a, b) => b.date.localeCompare(a.date));
-          setAttendanceRecords(attList);
-
           const cmpQ = query(
             collection(db, 'complaints'),
             where('studentUid', '==', userProfile.uid),
@@ -1029,10 +1015,8 @@ export default function App() {
   }
 
   // SEPARATE ACCOUNT VIEW 2: STUDENT ACCOUNT -> STRICTLY SIMPLE STUDENT PORTAL
-  const todayAttendance = attendanceRecords.find((r) => r.date === todayIso) || null;
   const studentMobileTabs: { id: StudentTabId; label: string; icon: typeof Home }[] = [
     { id: 'complaints', label: 'Complaints', icon: MessageSquareWarning },
-    { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
     { id: 'mess', label: 'Food', icon: Utensils },
     { id: 'suggestions', label: 'Suggestions', icon: Lightbulb },
   ];
@@ -1078,8 +1062,6 @@ export default function App() {
           profile={profile}
           activeTab={studentTab}
           onChangeTab={setStudentTab}
-          attendanceRecords={attendanceRecords}
-          todayAttendance={todayAttendance}
           complaints={complaints}
           suggestions={suggestions}
           myFoodFeedback={myFoodFeedback}
@@ -1092,7 +1074,7 @@ export default function App() {
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
       >
-        <div className="grid grid-cols-4 items-center h-16">
+        <div className="grid grid-cols-3 items-center h-16">
           {studentMobileTabs.map((item) => {
             const Icon = item.icon;
             const active = studentTab === item.id;
