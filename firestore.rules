@@ -1,0 +1,460 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection probe document (read-only single doc)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'bushrabintjabin@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidBlock(block) {
+      return block in ['Qurratul Ain', 'Gulzar', 'Block C', 'Block D'];
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'rollNumber', 'hostelBlock',
+        'floor', 'roomNumber', 'phone', 'department', 'role', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'rollNumber', 'hostelBlock',
+        'floor', 'roomNumber', 'phone', 'department', 'role', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      isValidId(data.rollNumber) && data.rollNumber.size() >= 2 && data.rollNumber.size() <= 32 &&
+      data.hostelBlock in ['Qurratul Ain', 'Gulzar', 'Block C', 'Block D', 'Administration'] &&
+      data.floor is string && data.floor.size() <= 24 &&
+      data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 24 &&
+      data.phone is string && data.phone.size() <= 20 &&
+      data.department is string && data.department.size() <= 80 &&
+      data.role in ['student', 'warden'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'title', 'createdAt']) &&
+      data.keys().hasOnly(['uid', 'email', 'title', 'createdAt']) &&
+      isValidId(data.uid) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 60 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidStudentEntry(data) {
+      return data.keys().hasAll([
+        'rollNumber', 'fullName', 'hostelBlock', 'floor', 'roomNumber',
+        'phone', 'department', 'status', 'linkedUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'rollNumber', 'fullName', 'hostelBlock', 'floor', 'roomNumber',
+        'phone', 'department', 'status', 'linkedUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.rollNumber) && data.rollNumber.size() >= 2 && data.rollNumber.size() <= 32 &&
+      data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+      isValidBlock(data.hostelBlock) &&
+      data.floor is string && data.floor.size() >= 1 && data.floor.size() <= 24 &&
+      data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 24 &&
+      data.phone is string && data.phone.size() <= 20 &&
+      data.department is string && data.department.size() <= 80 &&
+      data.status in ['active', 'on-leave', 'alumni'] &&
+      data.linkedUid is string && data.linkedUid.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+        'recordId', 'date', 'rollNumber', 'studentName', 'hostelBlock',
+        'floor', 'roomNumber', 'studentUid', 'status', 'markedBy', 'geoVerified',
+        'verifiedDistanceMeters', 'geofenceToken', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'recordId', 'date', 'rollNumber', 'studentName', 'hostelBlock',
+        'floor', 'roomNumber', 'studentUid', 'status', 'markedBy', 'geoVerified',
+        'verifiedDistanceMeters', 'geofenceToken', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.recordId) && data.recordId.size() >= 12 && data.recordId.size() <= 64 &&
+      data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      isValidId(data.rollNumber) && data.rollNumber.size() >= 2 && data.rollNumber.size() <= 32 &&
+      data.recordId == data.date + '_' + data.rollNumber &&
+      data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+      isValidBlock(data.hostelBlock) &&
+      data.floor is string && data.floor.size() <= 24 &&
+      data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 24 &&
+      isValidId(data.studentUid) &&
+      data.status in ['present', 'leave', 'absent', 'late'] &&
+      data.markedBy in ['student-self', 'warden'] &&
+      data.geoVerified is bool &&
+      data.verifiedDistanceMeters is number && data.verifiedDistanceMeters >= 0 && data.verifiedDistanceMeters <= 5000 &&
+      data.geofenceToken is string && data.geofenceToken.size() >= 10 && data.geofenceToken.size() <= 512 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+        'complaintId', 'studentUid', 'studentName', 'rollNumber', 'phone',
+        'hostelBlock', 'floor', 'roomNumber', 'category', 'priority', 'title',
+        'description', 'status', 'wardenNote', 'geoVerified', 'verifiedLat',
+        'verifiedLng', 'verifiedDistanceMeters', 'verificationMethod',
+        'geofenceToken', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'complaintId', 'studentUid', 'studentName', 'rollNumber', 'phone',
+        'hostelBlock', 'floor', 'roomNumber', 'category', 'priority', 'title',
+        'description', 'status', 'wardenNote', 'geoVerified', 'verifiedLat',
+        'verifiedLng', 'verifiedDistanceMeters', 'verificationMethod',
+        'geofenceToken', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.complaintId) &&
+      isValidId(data.studentUid) &&
+      data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+      isValidId(data.rollNumber) && data.rollNumber.size() >= 2 && data.rollNumber.size() <= 32 &&
+      data.phone is string && data.phone.size() <= 20 &&
+      isValidBlock(data.hostelBlock) &&
+      data.floor is string && data.floor.size() <= 24 &&
+      data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 24 &&
+      data.category in [
+        'Bathroom / Washroom', 'Plumbing / Water / Tap', 'Fan not working',
+        'WiFi / Internet', 'Cleanliness / Housekeeping', 'Electrical',
+        'Security', 'Medical', 'Mess/Water', 'Other'
+      ] &&
+      data.priority in ['Normal', 'Urgent', 'Emergency'] &&
+      data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+      data.description is string && data.description.size() >= 3 && data.description.size() <= 1500 &&
+      data.status in ['open', 'in-progress', 'resolved'] &&
+      data.wardenNote is string && data.wardenNote.size() <= 600 &&
+      data.geoVerified == true &&
+      data.verifiedLat is number && data.verifiedLat >= -90 && data.verifiedLat <= 90 &&
+      data.verifiedLng is number && data.verifiedLng >= -180 && data.verifiedLng <= 180 &&
+      data.verifiedDistanceMeters is number && data.verifiedDistanceMeters >= 0 && data.verifiedDistanceMeters <= 1000 &&
+      data.verificationMethod in ['gps-geofence', 'gate-pin'] &&
+      data.geofenceToken is string && data.geofenceToken.size() >= 32 && data.geofenceToken.size() <= 512 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSuggestion(data) {
+      return data.keys().hasAll([
+        'suggestionId', 'studentUid', 'studentName', 'rollNumber',
+        'hostelBlock', 'roomNumber', 'topic', 'message', 'status',
+        'wardenReply', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'suggestionId', 'studentUid', 'studentName', 'rollNumber',
+        'hostelBlock', 'roomNumber', 'topic', 'message', 'status',
+        'wardenReply', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.suggestionId) &&
+      isValidId(data.studentUid) &&
+      data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+      isValidId(data.rollNumber) && data.rollNumber.size() >= 2 && data.rollNumber.size() <= 32 &&
+      isValidBlock(data.hostelBlock) &&
+      data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 24 &&
+      data.topic in ['Hostel Facilities', 'Mess & Dining', 'WiFi & Study', 'Security & Rules', 'Other'] &&
+      data.message is string && data.message.size() >= 5 && data.message.size() <= 1200 &&
+      data.status in ['new', 'reviewed', 'implemented'] &&
+      data.wardenReply is string && data.wardenReply.size() <= 600 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidFoodFeedback(data) {
+      return data.keys().hasAll([
+        'feedbackId', 'date', 'mealType', 'hostelBlock', 'studentUid',
+        'studentName', 'rollNumber', 'rating', 'hygieneRating', 'comment',
+        'geoVerified', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'feedbackId', 'date', 'mealType', 'hostelBlock', 'studentUid',
+        'studentName', 'rollNumber', 'rating', 'hygieneRating', 'comment',
+        'geoVerified', 'createdAt'
+      ]) &&
+      isValidId(data.feedbackId) &&
+      data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      data.mealType in ['Breakfast', 'Lunch', 'Evening Tea', 'Dinner'] &&
+      isValidBlock(data.hostelBlock) &&
+      isValidId(data.studentUid) &&
+      data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+      isValidId(data.rollNumber) && data.rollNumber.size() >= 2 && data.rollNumber.size() <= 32 &&
+      data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+      data.hygieneRating is number && data.hygieneRating >= 1 && data.hygieneRating <= 5 &&
+      data.comment is string && data.comment.size() <= 600 &&
+      data.geoVerified is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidMessStats(data) {
+      return data.keys().hasAll(['date', 'totalReviews', 'sumRating', 'sumHygiene', 'updatedAt']) &&
+      data.keys().hasOnly(['date', 'totalReviews', 'sumRating', 'sumHygiene', 'updatedAt']) &&
+      data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      data.totalReviews is number && data.totalReviews >= 1 &&
+      data.sumRating is number && data.sumRating >= 1 &&
+      data.sumHygiene is number && data.sumHygiene >= 1 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll(['noticeId', 'title', 'body', 'category', 'authorUid', 'authorName', 'createdAt']) &&
+      data.keys().hasOnly(['noticeId', 'title', 'body', 'category', 'authorUid', 'authorName', 'createdAt']) &&
+      isValidId(data.noticeId) &&
+      data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+      data.body is string && data.body.size() >= 5 && data.body.size() <= 2000 &&
+      data.category in ['General', 'Mess', 'Curfew', 'Urgent'] &&
+      isValidId(data.authorUid) &&
+      data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidMessMenuDay(data) {
+      return data.keys().hasAll(['dayKey', 'breakfast', 'lunch', 'eveningTea', 'dinner', 'updatedByUid', 'updatedAt']) &&
+      data.keys().hasOnly(['dayKey', 'breakfast', 'lunch', 'eveningTea', 'dinner', 'updatedByUid', 'updatedAt']) &&
+      data.dayKey in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] &&
+      data.breakfast is string && data.breakfast.size() >= 2 && data.breakfast.size() <= 240 &&
+      data.lunch is string && data.lunch.size() >= 2 && data.lunch.size() <= 240 &&
+      data.eveningTea is string && data.eveningTea.size() >= 2 && data.eveningTea.size() <= 240 &&
+      data.dinner is string && data.dinner.size() >= 2 && data.dinner.size() <= 240 &&
+      isValidId(data.updatedByUid) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidHostelConfig(data) {
+      return data.keys().hasAll([
+        'hostelName', 'campusAddress', 'centerLat', 'centerLng',
+        'radiusMeters', 'maxAccuracyMeters', 'strictGeofenceOnly',
+        'updatedByUid', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'hostelName', 'campusAddress', 'centerLat', 'centerLng',
+        'radiusMeters', 'maxAccuracyMeters', 'strictGeofenceOnly',
+        'updatedByUid', 'updatedAt'
+      ]) &&
+      data.hostelName is string && data.hostelName.size() >= 3 && data.hostelName.size() <= 120 &&
+      data.campusAddress is string && data.campusAddress.size() >= 3 && data.campusAddress.size() <= 200 &&
+      data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90 &&
+      data.centerLng is number && data.centerLng >= -180 && data.centerLng <= 180 &&
+      data.radiusMeters is number && data.radiusMeters >= 50 && data.radiusMeters <= 1000 &&
+      data.maxAccuracyMeters is number && data.maxAccuracyMeters >= 20 && data.maxAccuracyMeters <= 500 &&
+      data.strictGeofenceOnly is bool &&
+      isValidId(data.updatedByUid) &&
+      data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(uid) && isValidUserProfile(incoming()) &&
+        request.auth.uid == uid &&
+        incoming().uid == uid &&
+        (incoming().role == 'student' || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(uid) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rollNumber', 'hostelBlock', 'floor', 'roomNumber', 'phone', 'department', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminRecord(incoming()) &&
+        incoming().uid == uid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /students/{rollNumber} {
+      allow get: if isSignedIn() && isValidId(rollNumber);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(rollNumber) && isValidStudentEntry(incoming()) &&
+        incoming().rollNumber == rollNumber &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(rollNumber) && isValidStudentEntry(incoming()) &&
+        incoming().rollNumber == existing().rollNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().linkedUid == '' &&
+            incoming().linkedUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(rollNumber);
+    }
+
+    match /attendance/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (existing().studentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.studentUid == request.auth.uid || isAdmin());
+      allow create: if isAdmin() && isValidId(recordId) && isValidAttendance(incoming()) &&
+        incoming().recordId == recordId &&
+        incoming().markedBy == 'warden' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(recordId) && isValidAttendance(incoming()) &&
+        incoming().recordId == existing().recordId &&
+        incoming().date == existing().date &&
+        incoming().rollNumber == existing().rollNumber &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    match /complaints/{complaintId} {
+      allow get: if isSignedIn() && isValidId(complaintId) && (existing().studentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.studentUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(complaintId) && isValidComplaint(incoming()) &&
+        incoming().complaintId == complaintId &&
+        incoming().studentUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().wardenNote == '' &&
+        incoming().geoVerified == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(complaintId) && isValidComplaint(incoming()) &&
+        incoming().complaintId == existing().complaintId &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().rollNumber == existing().rollNumber &&
+        incoming().geoVerified == existing().geoVerified &&
+        incoming().verifiedLat == existing().verifiedLat &&
+        incoming().verifiedLng == existing().verifiedLng &&
+        incoming().verifiedDistanceMeters == existing().verifiedDistanceMeters &&
+        incoming().verificationMethod == existing().verificationMethod &&
+        incoming().geofenceToken == existing().geofenceToken &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().studentUid == request.auth.uid &&
+            existing().status == 'open' &&
+            incoming().status == 'open' &&
+            incoming().wardenNote == existing().wardenNote &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(complaintId);
+    }
+
+    match /suggestions/{suggestionId} {
+      allow get: if isSignedIn() && isValidId(suggestionId) && (existing().studentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.studentUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(suggestionId) && isValidSuggestion(incoming()) &&
+        incoming().suggestionId == suggestionId &&
+        incoming().studentUid == request.auth.uid &&
+        incoming().status == 'new' &&
+        incoming().wardenReply == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(suggestionId) && isValidSuggestion(incoming()) &&
+        incoming().suggestionId == existing().suggestionId &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().rollNumber == existing().rollNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(suggestionId);
+    }
+
+    match /food_feedback/{feedbackId} {
+      allow get: if isSignedIn() && isValidId(feedbackId) && (existing().studentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.studentUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(feedbackId) && isValidFoodFeedback(incoming()) &&
+        incoming().feedbackId == feedbackId &&
+        incoming().studentUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(feedbackId);
+    }
+
+    match /mess_stats/{dateKey} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(dateKey) && isValidMessStats(incoming()) &&
+        incoming().date == dateKey &&
+        incoming().totalReviews == 1 &&
+        incoming().sumRating >= 1 && incoming().sumRating <= 5 &&
+        incoming().sumHygiene >= 1 && incoming().sumHygiene <= 5 &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(dateKey) && isValidMessStats(incoming()) &&
+        incoming().date == existing().date &&
+        incoming().totalReviews == existing().totalReviews + 1 &&
+        incoming().sumRating >= existing().sumRating + 1 &&
+        incoming().sumRating <= existing().sumRating + 5 &&
+        incoming().sumHygiene >= existing().sumHygiene + 1 &&
+        incoming().sumHygiene <= existing().sumHygiene + 5 &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(dateKey);
+    }
+
+    match /notices/{noticeId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) &&
+        incoming().noticeId == noticeId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) &&
+        incoming().noticeId == existing().noticeId &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(noticeId);
+    }
+
+    match /mess_menu/{dayKey} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(dayKey) && isValidMessMenuDay(incoming()) &&
+        incoming().dayKey == dayKey &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(dayKey);
+    }
+
+    match /settings/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && configId == 'hostelConfig';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(configId) && configId == 'hostelConfig' &&
+        isValidHostelConfig(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

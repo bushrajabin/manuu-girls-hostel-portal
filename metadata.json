@@ -1,0 +1,6 @@
+{
+  "name": "MANUU Girls Hostel Portal",
+  "description": "Cross-platform resident attendance, inside-hostel geofenced complaints, mess menu and daily food feedback portal for Maulana Azad National Urdu University Girls Hostel.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

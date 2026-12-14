@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated resident or warden account profile with hostel assignment, floor, phone, and role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostelBlock": { "type": "string", "enum": ["Qurratul Ain", "Gulzar", "Block C", "Block D", "Administration"] },
+        "floor": { "type": "string", "maxLength": 24 },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "department": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["student", "warden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "rollNumber", "hostelBlock", "floor", "roomNumber", "phone", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit warden/administrator registry document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "title", "createdAt"]
+    },
+    "StudentDirectoryEntry": {
+      "title": "StudentDirectoryEntry",
+      "description": "Master resident roster record supporting 3,000+ hostel students keyed by normalized rollNumber.",
+      "type": "object",
+      "properties": {
+        "rollNumber": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "hostelBlock": { "type": "string", "enum": ["Qurratul Ain", "Gulzar", "Block C", "Block D"] },
+        "floor": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "department": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "on-leave", "alumni"] },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rollNumber", "fullName", "hostelBlock", "floor", "roomNumber", "phone", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily resident attendance log partitioned by YYYY-MM-DD_rollNumber for scalable querying.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 12, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "rollNumber": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "hostelBlock": { "type": "string", "enum": ["Qurratul Ain", "Gulzar", "Block C", "Block D"] },
+        "floor": { "type": "string", "maxLength": 24 },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["present", "leave", "absent", "late"] },
+        "markedBy": { "type": "string", "enum": ["student-self", "warden"] },
+        "geoVerified": { "type": "boolean" },
+        "verifiedDistanceMeters": { "type": "number" },
+        "geofenceToken": { "type": "string", "minLength": 10, "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "date", "rollNumber", "studentName", "hostelBlock", "floor", "roomNumber", "studentUid", "status", "markedBy", "geoVerified", "verifiedDistanceMeters", "geofenceToken", "createdAt", "updatedAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Hostel maintenance or welfare complaint strictly verified inside hostel perimeter.",
+      "type": "object",
+      "properties": {
+        "complaintId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phone": { "type": "string", "maxLength": 20 },
+        "hostelBlock": { "type": "string", "enum": ["Qurratul Ain", "Gulzar", "Block C", "Block D"] },
+        "floor": { "type": "string", "maxLength": 24 },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "category": { "type": "string", "enum": ["Bathroom / Washroom", "Plumbing / Water / Tap", "Fan not working", "WiFi / Internet", "Cleanliness / Housekeeping", "Electrical", "Security", "Medical", "Mess/Water", "Other"] },
+        "priority": { "type": "string", "enum": ["Normal", "Urgent", "Emergency"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "in-progress", "resolved"] },
+        "wardenNote": { "type": "string", "maxLength": 600 },
+        "geoVerified": { "type": "boolean" },
+        "verifiedLat": { "type": "number" },
+        "verifiedLng": { "type": "number" },
+        "verifiedDistanceMeters": { "type": "number" },
+        "verificationMethod": { "type": "string", "enum": ["gps-geofence", "gate-pin"] },
+        "geofenceToken": { "type": "string", "minLength": 32, "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["complaintId", "studentUid", "studentName", "rollNumber", "phone", "hostelBlock", "floor", "roomNumber", "category", "priority", "title", "description", "status", "wardenNote", "geoVerified", "verifiedLat", "verifiedLng", "verifiedDistanceMeters", "verificationMethod", "geofenceToken", "createdAt", "updatedAt"]
+    },
+    "Suggestion": {
+      "title": "Suggestion",
+      "description": "Student suggestion or improvement idea reviewed by the Warden.",
+      "type": "object",
+      "properties": {
+        "suggestionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostelBlock": { "type": "string", "enum": ["Qurratul Ain", "Gulzar", "Block C", "Block D"] },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "topic": { "type": "string", "enum": ["Hostel Facilities", "Mess & Dining", "WiFi & Study", "Security & Rules", "Other"] },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "implemented"] },
+        "wardenReply": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["suggestionId", "studentUid", "studentName", "rollNumber", "hostelBlock", "roomNumber", "topic", "message", "status", "wardenReply", "createdAt", "updatedAt"]
+    },
+    "FoodFeedback": {
+      "title": "FoodFeedback",
+      "description": "Daily meal quality and hygiene rating submitted by hostel residents.",
+      "type": "object",
+      "properties": {
+        "feedbackId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "mealType": { "type": "string", "enum": ["Breakfast", "Lunch", "Evening Tea", "Dinner"] },
+        "hostelBlock": { "type": "string", "enum": ["Qurratul Ain", "Gulzar", "Block C", "Block D"] },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "number" },
+        "hygieneRating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 600 },
+        "geoVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["feedbackId", "date", "mealType", "hostelBlock", "studentUid", "studentName", "rollNumber", "rating", "hygieneRating", "comment", "geoVerified", "createdAt"]
+    },
+    "HostelNotice": {
+      "title": "HostelNotice",
+      "description": "Official circular or announcement posted by the Hostel Warden.",
+      "type": "object",
+      "properties": {
+        "noticeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["General", "Mess", "Curfew", "Urgent"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noticeId", "title", "body", "category", "authorUid", "authorName", "createdAt"]
+    },
+    "MessMenuDay": {
+      "title": "MessMenuDay",
+      "description": "Daily hostel mess menu schedule keyed by weekday.",
+      "type": "object",
+      "properties": {
+        "dayKey": { "type": "string", "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] },
+        "breakfast": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "lunch": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "eveningTea": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "dinner": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dayKey", "breakfast", "lunch", "eveningTea", "dinner", "updatedByUid", "updatedAt"]
+    },
+    "HostelConfig": {
+      "title": "HostelConfig",
+      "description": "Geofence coordinates and operational settings for the hostel perimeter.",
+      "type": "object",
+      "properties": {
+        "hostelName": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "campusAddress": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "radiusMeters": { "type": "number" },
+        "maxAccuracyMeters": { "type": "number" },
+        "strictGeofenceOnly": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostelName", "campusAddress", "centerLat", "centerLng", "radiusMeters", "maxAccuracyMeters", "strictGeofenceOnly", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile storing hostel room, floor, phone, roll number, and RBAC role."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Warden/Provost administrator lookup documents."
+    },
+    "/students/{rollNumber}": {
+      "schema": { "$ref": "#/entities/StudentDirectoryEntry" },
+      "description": "Master 3,000+ student directory keyed by Roll Number."
+    },
+    "/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records keyed by YYYY-MM-DD_ROLLNUMBER."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Hostel complaints restricted to verified inside-hostel submissions."
+    },
+    "/suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/Suggestion" },
+      "description": "Student suggestions for hostel and mess improvements."
+    },
+    "/food_feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FoodFeedback" },
+      "description": "Daily mess meal quality and hygiene ratings."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/HostelNotice" },
+      "description": "Hostel circulars and warden announcements."
+    },
+    "/mess_menu/{dayKey}": {
+      "schema": { "$ref": "#/entities/MessMenuDay" },
+      "description": "Weekly hostel mess menu by weekday."
+    },
+    "/settings/{configId}": {
+      "schema": { "$ref": "#/entities/HostelConfig" },
+      "description": "Hostel geofence perimeter configuration (hostelConfig)."
+    }
+  }
+}
