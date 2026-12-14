@@ -59,8 +59,8 @@ import type {
 
 type AuthMode = 'login' | 'register';
 
-const HOSTEL_BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Block C', 'Block D'];
-const FLOORS = ['Ground', 'Floor 1', 'Floor 2', 'Floor 3', 'Floor 4'];
+const HOSTEL_BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Ismat'];
+const FLOORS = ['Ground', 'Floor 1', 'Floor 2',];
 
 const DEFAULT_HOSTEL_CONFIG: HostelConfig = {
   hostelName: 'MANUU Girls Hostel (Qurratul Ain & Gulzar)',

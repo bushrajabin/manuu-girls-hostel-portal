@@ -1,4 +1,4 @@
-export type HostelBlock = 'Qurratul Ain' | 'Gulzar' | 'Block C' | 'Block D';
+export type HostelBlock = 'Qurratul Ain' | 'Gulzar' | 'Ismat' ;
 export type UserHostelBlock = HostelBlock | 'Administration';
 export type UserRole = 'student' | 'warden';
 
