@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { Search, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { db, handleFirestoreError, OperationType, WARDEN_BOOTSTRAP_EMAIL } from '../firebase';
 import type { HostelBlock, StudentDirectoryEntry, UserProfile } from '../types';
+import {
+  formatIndianPhoneE164,
+  getPhoneValidationHint,
+  isValidIndianPhoneDigits,
+  sanitizeIndianPhoneDigits,
+} from '../utils/phone';
 
 interface Props {
   uid: string;
@@ -11,8 +17,8 @@ interface Props {
   onComplete: (profile: UserProfile) => void;
 }
 
-const HOSTEL_BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar','Ismat'];
-const FLOORS = ['Ground', 'Floor 1', 'Floor 2',];
+const HOSTEL_BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Ismat'];
+const FLOORS = ['Ground', 'Floor 1', 'Floor 2'];
 
 export const ProfileOnboarding: React.FC<Props> = ({ uid, email, defaultName, onComplete }) => {
   const isBootstrapWarden = email.toLowerCase() === WARDEN_BOOTSTRAP_EMAIL.toLowerCase();
@@ -24,33 +30,8 @@ export const ProfileOnboarding: React.FC<Props> = ({ uid, email, defaultName, on
   const [roomNumber, setRoomNumber] = useState(isBootstrapWarden ? 'Office' : '');
   const [phone, setPhone] = useState('');
   const [department, setDepartment] = useState(isBootstrapWarden ? 'Provost Office' : '');
-  const [lookupStatus, setLookupStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const handleLookupRoll = async () => {
-    const clean = rollNumber.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-    if (clean.length < 2) return;
-    setRollNumber(clean);
-    setLookupStatus('Checking hostel roster...');
-    try {
-      const snap = await getDoc(doc(db, 'students', clean));
-      if (snap.exists()) {
-        const entry = snap.data() as StudentDirectoryEntry;
-        setDisplayName(entry.fullName);
-        setHostelBlock(entry.hostelBlock);
-        setFloor(entry.floor || 'Floor 1');
-        setRoomNumber(entry.roomNumber);
-        setPhone(entry.phone || '');
-        setDepartment(entry.department || '');
-        setLookupStatus(`Matched in ${entry.hostelBlock}, Room ${entry.roomNumber} (${entry.floor})`);
-      } else {
-        setLookupStatus('Roll number not pre-imported yet — complete your details below.');
-      }
-    } catch {
-      setLookupStatus(null);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,6 +44,12 @@ export const ProfileOnboarding: React.FC<Props> = ({ uid, email, defaultName, on
     }
     if (!displayName.trim() || !roomNumber.trim()) {
       setError('Full name and room number are required.');
+      return;
+    }
+
+    const cleanPhone = sanitizeIndianPhoneDigits(phone);
+    if ((!isBootstrapWarden || cleanPhone.length > 0) && !isValidIndianPhoneDigits(cleanPhone)) {
+      setError('Enter a valid 10-digit Indian mobile number (+91) starting with 6–9.');
       return;
     }
 
@@ -80,7 +67,7 @@ export const ProfileOnboarding: React.FC<Props> = ({ uid, email, defaultName, on
         hostelBlock: isWarden ? 'Administration' : hostelBlock,
         floor: isWarden ? 'Office' : floor.trim().slice(0, 24),
         roomNumber: roomNumber.trim().slice(0, 24),
-        phone: phone.trim().slice(0, 20),
+        phone: formatIndianPhoneE164(cleanPhone),
         department: department.trim().slice(0, 80),
         role,
       };
@@ -141,27 +128,14 @@ export const ProfileOnboarding: React.FC<Props> = ({ uid, email, defaultName, on
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
               University Roll Number / Hostel ID
             </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                required
-                value={rollNumber}
-                onChange={(e) => setRollNumber(e.target.value)}
-                placeholder="e.g. 24MANUU0142"
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-purple-700"
-              />
-              {!isBootstrapWarden && (
-                <button
-                  type="button"
-                  onClick={handleLookupRoll}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                  <span>Lookup</span>
-                </button>
-              )}
-            </div>
-            {lookupStatus && <p className="mt-1.5 text-xs text-purple-800">{lookupStatus}</p>}
+            <input
+              type="text"
+              required
+              value={rollNumber}
+              onChange={(e) => setRollNumber(e.target.value)}
+              placeholder="e.g. 24MANUU0142"
+              className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-purple-700"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -179,16 +153,38 @@ export const ProfileOnboarding: React.FC<Props> = ({ uid, email, defaultName, on
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Phone Number
+                Phone Number (+91)
               </label>
-              <input
-                type="tel"
-                maxLength={20}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="e.g. 9876543210"
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-700"
-              />
+              <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:ring-2 focus-within:ring-purple-700">
+                <span className="inline-flex items-center px-3 bg-slate-50 border-r border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none">
+                  +91
+                </span>
+                <input
+                  type="tel"
+                  required={!isBootstrapWarden}
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[6-9][0-9]{9}"
+                  title="Enter 10-digit Indian mobile number starting with 6–9"
+                  value={phone}
+                  onChange={(e) => setPhone(sanitizeIndianPhoneDigits(e.target.value))}
+                  placeholder="9876543210"
+                  className="w-full min-w-0 min-h-[44px] px-3.5 text-sm font-mono focus:outline-none"
+                />
+              </div>
+              {(() => {
+                const hint = getPhoneValidationHint(phone);
+                if (!hint) return null;
+                return (
+                  <p
+                    className={`mt-1 text-[11px] font-medium ${
+                      hint.valid ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {hint.message}
+                  </p>
+                );
+              })()}
             </div>
           </div>
 

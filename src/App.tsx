@@ -46,6 +46,12 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { StudentPortal, type StudentTabId } from './components/StudentPortal';
 import { ThemeToggle } from './components/ThemeToggle';
 import { WardenDashboard } from './components/WardenDashboard';
+import {
+  formatIndianPhoneE164,
+  getPhoneValidationHint,
+  isValidIndianPhoneDigits,
+  sanitizeIndianPhoneDigits,
+} from './utils/phone';
 import type {
   Complaint,
   FoodFeedback,
@@ -60,10 +66,10 @@ import type {
 type AuthMode = 'login' | 'register';
 
 const HOSTEL_BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Ismat'];
-const FLOORS = ['Ground', 'Floor 1', 'Floor 2',];
+const FLOORS = ['Ground', 'Floor 1', 'Floor 2'];
 
 const DEFAULT_HOSTEL_CONFIG: HostelConfig = {
-  hostelName: 'MANUU Girls Hostel (Qurratul Ain & Gulzar)',
+  hostelName: 'MANUU Girls Hostel (Qurratul Ain, Gulzar & Ismat)',
   campusAddress: 'Maulana Azad National Urdu University, Gachibowli, Hyderabad 500032',
   centerLat: 17.42676,
   centerLng: 78.36025,
@@ -390,6 +396,11 @@ export default function App() {
       setAuthError('Full Name and Room No. are required.');
       return;
     }
+    const cleanPhone = sanitizeIndianPhoneDigits(regPhone);
+    if (!isValidIndianPhoneDigits(cleanPhone)) {
+      setAuthError('Enter a valid 10-digit Indian mobile number (+91) starting with 6–9.');
+      return;
+    }
     if (regPassword.length < 6) {
       setAuthError('Password must be at least 6 characters.');
       return;
@@ -408,7 +419,7 @@ export default function App() {
         hostelBlock: regBlock,
         floor: regFloor,
         roomNumber: regRoom.trim().slice(0, 24),
-        phone: regPhone.trim().slice(0, 20),
+        phone: formatIndianPhoneE164(cleanPhone),
         department: regDepartment.trim().slice(0, 80),
       };
       localStorage.setItem(
@@ -481,7 +492,7 @@ export default function App() {
     );
   }
 
-  // Unauthenticated View (Screenshot 2: Separate Student & Warden Login / Student New Registration)
+  // Unauthenticated View (Separate Student & Warden Login / Student New Registration)
   if (!firebaseUser) {
     return (
       <div className="min-h-screen bg-[#F7F5FA] dark:bg-[#0e0b16] flex flex-col transition-colors duration-200">
@@ -770,16 +781,38 @@ export default function App() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      Phone Number
+                      Phone Number (+91)
                     </label>
-                    <input
-                      type="tel"
-                      maxLength={20}
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
-                      placeholder="9876543210"
-                      className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-700"
-                    />
+                    <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:ring-2 focus-within:ring-purple-700">
+                      <span className="inline-flex items-center px-2.5 bg-slate-50 border-r border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        required
+                        inputMode="numeric"
+                        maxLength={10}
+                        pattern="[6-9][0-9]{9}"
+                        title="Enter 10-digit Indian mobile number starting with 6–9"
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(sanitizeIndianPhoneDigits(e.target.value))}
+                        placeholder="9876543210"
+                        className="w-full min-w-0 min-h-[42px] px-3 text-sm font-mono focus:outline-none"
+                      />
+                    </div>
+                    {(() => {
+                      const hint = getPhoneValidationHint(regPhone);
+                      if (!hint) return null;
+                      return (
+                        <p
+                          className={`mt-1 text-[11px] font-medium ${
+                            hint.valid ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {hint.message}
+                        </p>
+                      );
+                    })()}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-800 mb-1">
