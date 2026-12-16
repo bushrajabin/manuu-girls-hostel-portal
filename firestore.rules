@@ -267,8 +267,8 @@ service cloud.firestore {
       data.campusAddress is string && data.campusAddress.size() >= 3 && data.campusAddress.size() <= 200 &&
       data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90 &&
       data.centerLng is number && data.centerLng >= -180 && data.centerLng <= 180 &&
-      data.radiusMeters is number && data.radiusMeters >= 50 && data.radiusMeters <= 1000 &&
-      data.maxAccuracyMeters is number && data.maxAccuracyMeters >= 20 && data.maxAccuracyMeters <= 500 &&
+      data.radiusMeters is number && data.radiusMeters >= 50 && data.radiusMeters <= 5000 &&
+      data.maxAccuracyMeters is number && data.maxAccuracyMeters >= 20 && data.maxAccuracyMeters <= 10000 &&
       data.strictGeofenceOnly is bool &&
       isValidId(data.updatedByUid) &&
       data.updatedAt is timestamp;

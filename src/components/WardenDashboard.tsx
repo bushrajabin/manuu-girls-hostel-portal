@@ -67,8 +67,8 @@ type AdminTab =
   | 'attendance-report'
   | 'students';
 
-const BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Ismat'];
-const FLOORS = ['Ground', 'Floor 1', 'Floor 2'];
+const BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Block C', 'Block D'];
+const FLOORS = ['Ground', 'Floor 1', 'Floor 2', 'Floor 3', 'Floor 4'];
 
 const COMPLAINT_CATEGORIES: ComplaintCategory[] = [
   'Bathroom / Washroom',
@@ -85,10 +85,23 @@ const COMPLAINT_CATEGORIES: ComplaintCategory[] = [
 
 function toJsDate(ts: unknown): Date | null {
   if (!ts) return null;
-  if (ts instanceof Date) return ts;
-  if (typeof ts === 'object' && ts !== null && 'toDate' in ts) {
-    const fn = (ts as { toDate?: () => Date }).toDate;
-    if (typeof fn === 'function') return fn();
+  if (ts instanceof Date) return Number.isNaN(ts.getTime()) ? null : ts;
+  if (typeof ts === 'string' || typeof ts === 'number') {
+    const parsed = new Date(ts);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  if (typeof ts === 'object' && ts !== null) {
+    const obj = ts as { toDate?: () => Date; seconds?: number };
+    if (typeof obj.toDate === 'function') {
+      try {
+        return obj.toDate();
+      } catch {
+        // Fallback below
+      }
+    }
+    if (typeof obj.seconds === 'number') {
+      return new Date(obj.seconds * 1000);
+    }
   }
   return null;
 }
@@ -842,30 +855,13 @@ export const WardenDashboard: React.FC<Props> = ({
     reader.readAsText(file);
   };
 
-  const handleCalibrateCurrentGps = async () => {
-    setCfgMessage(null);
-    try {
-      const coords = await getDeviceCoordinates();
-      setCfgLat(coords.lat.toFixed(6));
-      setCfgLng(coords.lng.toFixed(6));
-      setCfgMessage(
-        `Captured current GPS (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}, ±${Math.round(
-          coords.accuracy
-        )}m). Click Save Hostel Perimeter.`
-      );
-    } catch (err) {
-      setCfgMessage(err instanceof Error ? err.message : 'Unable to capture GPS coordinates.');
-    }
-  };
-
-  const handleSaveGeofence = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCfgMessage(null);
-    const lat = Number(cfgLat);
-    const lng = Number(cfgLng);
-    const rad = Math.min(1000, Math.max(50, Number(cfgRadius) || 350));
-    const acc = Math.min(500, Math.max(20, Number(cfgAccuracy) || 150));
-
+  const savePerimeterDoc = async (
+    lat: number,
+    lng: number,
+    rad: number,
+    acc: number,
+    successText: string
+  ) => {
     try {
       await setDoc(doc(db, 'settings', 'hostelConfig'), {
         hostelName: cfgName.trim() || 'MANUU Girls Hostel',
@@ -878,11 +874,64 @@ export const WardenDashboard: React.FC<Props> = ({
         updatedByUid: profile.uid,
         updatedAt: serverTimestamp(),
       });
-      setCfgMessage('Hostel perimeter saved and active across all complaint & attendance checks.');
+      setCfgMessage(successText);
       onRefreshGlobal();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'settings/hostelConfig');
     }
+  };
+
+  const handleCalibrateCurrentGps = async (mode: 'test' | 'strict') => {
+    setCfgMessage(null);
+    try {
+      const coords = await getDeviceCoordinates();
+      const lat = Number(coords.lat.toFixed(6));
+      const lng = Number(coords.lng.toFixed(6));
+      const nextRad =
+        mode === 'test'
+          ? Math.min(5000, Math.max(500, Math.ceil(coords.accuracy + 500)))
+          : 350;
+      const nextAcc =
+        mode === 'test'
+          ? Math.min(10000, Math.max(500, Math.ceil(coords.accuracy + 500)))
+          : 150;
+
+      setCfgLat(String(lat));
+      setCfgLng(String(lng));
+      setCfgRadius(String(nextRad));
+      setCfgAccuracy(String(nextAcc));
+
+      await savePerimeterDoc(
+        lat,
+        lng,
+        nextRad,
+        nextAcc,
+        mode === 'test'
+          ? `Testing GPS active at your location (${lat}, ${lng}, device accuracy ±${Math.round(
+              coords.accuracy
+            )}m -> tolerance set to ±${nextAcc}m).`
+          : `Production Hostel GPS locked at (${lat}, ${lng}, radius 350m, max accuracy ±150m).`
+      );
+    } catch (err) {
+      setCfgMessage(err instanceof Error ? err.message : 'Unable to capture GPS coordinates.');
+    }
+  };
+
+  const handleSaveGeofence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCfgMessage(null);
+    const lat = Number(cfgLat);
+    const lng = Number(cfgLng);
+    const rad = Math.min(5000, Math.max(50, Number(cfgRadius) || 350));
+    const acc = Math.min(10000, Math.max(20, Number(cfgAccuracy) || 150));
+
+    await savePerimeterDoc(
+      lat,
+      lng,
+      rad,
+      acc,
+      'Hostel perimeter saved and active across all complaint checks.'
+    );
   };
 
   const tabs: { id: AdminTab; label: string; icon: typeof Wrench }[] = [
@@ -2000,9 +2049,9 @@ export const WardenDashboard: React.FC<Props> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <form
               onSubmit={handleSaveGeofence}
-              className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-3"
+              className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-3"
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     Inside-Hostel GPS Perimeter
@@ -2011,50 +2060,80 @@ export const WardenDashboard: React.FC<Props> = ({
                     Blocks complaints outside this hostel boundary
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleCalibrateCurrentGps}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-purple-300 bg-purple-50 px-3 text-xs font-medium text-purple-900 hover:bg-purple-100 whitespace-nowrap"
-                >
-                  <LocateFixed className="w-3.5 h-3.5" />
-                  <span>Use My GPS</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCalibrateCurrentGps('test')}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-purple-300 bg-purple-50 px-3 text-xs font-medium text-purple-900 hover:bg-purple-100 whitespace-nowrap"
+                  >
+                    <LocateFixed className="w-3.5 h-3.5" />
+                    <span>Test at Current GPS</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCalibrateCurrentGps('strict')}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-medium text-emerald-900 hover:bg-emerald-100 whitespace-nowrap"
+                  >
+                    <LocateFixed className="w-3.5 h-3.5" />
+                    <span>Lock Hostel (Strict)</span>
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  value={cfgLat}
-                  onChange={(e) => setCfgLat(e.target.value)}
-                  placeholder="Latitude"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
-                />
-                <input
-                  type="text"
-                  value={cfgLng}
-                  onChange={(e) => setCfgLng(e.target.value)}
-                  placeholder="Longitude"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Center Latitude
+                  </label>
+                  <input
+                    type="text"
+                    value={cfgLat}
+                    onChange={(e) => setCfgLat(e.target.value)}
+                    placeholder="Latitude"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Center Longitude
+                  </label>
+                  <input
+                    type="text"
+                    value={cfgLng}
+                    onChange={(e) => setCfgLng(e.target.value)}
+                    placeholder="Longitude"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
+                  />
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="number"
-                  min={50}
-                  max={1000}
-                  value={cfgRadius}
-                  onChange={(e) => setCfgRadius(e.target.value)}
-                  placeholder="Radius (m)"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
-                />
-                <input
-                  type="number"
-                  min={20}
-                  max={500}
-                  value={cfgAccuracy}
-                  onChange={(e) => setCfgAccuracy(e.target.value)}
-                  placeholder="Max Accuracy (m)"
-                  className="min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Allowed Radius (50 – 5000 m)
+                  </label>
+                  <input
+                    type="number"
+                    min={50}
+                    max={5000}
+                    value={cfgRadius}
+                    onChange={(e) => setCfgRadius(e.target.value)}
+                    placeholder="Radius (m)"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Max GPS Accuracy (20 – 10000 m)
+                  </label>
+                  <input
+                    type="number"
+                    min={20}
+                    max={10000}
+                    value={cfgAccuracy}
+                    onChange={(e) => setCfgAccuracy(e.target.value)}
+                    placeholder="Max Accuracy (m)"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 px-3 text-xs font-mono"
+                  />
+                </div>
               </div>
               {cfgMessage && <p className="text-xs text-emerald-800">{cfgMessage}</p>}
               <button
