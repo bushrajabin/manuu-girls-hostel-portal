@@ -11,8 +11,8 @@ interface Props {
   onComplete: (profile: UserProfile) => void;
 }
 
-const HOSTEL_BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar', 'Block C', 'Block D'];
-const FLOORS = ['Ground', 'Floor 1', 'Floor 2', 'Floor 3', 'Floor 4'];
+const HOSTEL_BLOCKS: HostelBlock[] = ['Qurratul Ain', 'Gulzar','Ismat'];
+const FLOORS = ['Ground', 'Floor 1', 'Floor 2',];
 
 export const ProfileOnboarding: React.FC<Props> = ({ uid, email, defaultName, onComplete }) => {
   const isBootstrapWarden = email.toLowerCase() === WARDEN_BOOTSTRAP_EMAIL.toLowerCase();

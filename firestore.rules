@@ -396,7 +396,11 @@ service cloud.firestore {
     }
 
     match /food_feedback/{feedbackId} {
-      allow get: if isSignedIn() && isValidId(feedbackId) && (existing().studentUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(feedbackId) && (
+        isAdmin() ||
+        (resource == null && feedbackId.matches('^\\d{4}-\\d{2}-\\d{2}_[A-Za-z_]+_' + request.auth.uid + '$')) ||
+        (resource != null && existing().studentUid == request.auth.uid)
+      );
       allow list: if isSignedIn() && (resource.data.studentUid == request.auth.uid || isAdmin());
       allow create: if isSignedIn() && isValidId(feedbackId) && isValidFoodFeedback(incoming()) &&
         incoming().feedbackId == feedbackId &&
